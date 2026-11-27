@@ -17,10 +17,16 @@ public class XianyuAutomationConfig {
     private boolean blacklistEnabled = true;
     private boolean blockLowCredit = false;
     @Min(0) @Max(1000000) private int ratingThreshold = 0;
+    @Size(max = 1000) private String lowCreditMessage = "";
     private boolean blockRepeatAccount = false;
+    @Size(max = 1000) private String repeatAccountMessage = "";
     private boolean blockRepeatGlobal = false;
+    @Size(max = 1000) private String repeatGlobalMessage = "";
     private boolean sameGoodsOnly = true;
     private boolean blockUnconfirmed = false;
     @Min(1) @Max(1000) private int unconfirmedThreshold = 1;
+    @Size(max = 1000) private String unconfirmedMessage = "";
+    private boolean autoDeliverWhenUnconfirmedCleared = false;
+    @Size(max = 1000) private String blacklistMessage = "";
     @Size(max = 2000) private String excludedGoods = "";
 }

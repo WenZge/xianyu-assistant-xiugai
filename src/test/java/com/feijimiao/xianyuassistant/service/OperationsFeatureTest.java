@@ -5,7 +5,8 @@ import com.baomidou.mybatisplus.extension.spring.MybatisSqlSessionFactoryBean;
 import com.feijimiao.xianyuassistant.config.SqlSchemaParser;
 import com.feijimiao.xianyuassistant.entity.*;
 import com.feijimiao.xianyuassistant.mapper.*;
-import com.feijimiao.xianyuassistant.service.delivery.DeliveryProtectionService;
+import com.feijimiao.xianyuassistant.service.delivery.*;
+import static com.feijimiao.xianyuassistant.service.delivery.DeliveryProtectionException.Rule.*;
 import com.feijimiao.xianyuassistant.service.impl.*;
 import com.feijimiao.xianyuassistant.controller.dto.KamiConfigReqDTO;
 import com.feijimiao.xianyuassistant.exception.BusinessException;
@@ -37,6 +38,7 @@ class OperationsFeatureTest {
         for(var index:schema.getIndexes().values())db.execute(index.getCreateSql());
         var config=new MybatisConfiguration();config.setMapUnderscoreToCamelCase(true);
         config.getTypeHandlerRegistry().register(java.time.LocalDateTime.class, com.feijimiao.xianyuassistant.config.CustomLocalDateTimeTypeHandler.class);
+        config.addMapper(XianyuGoodsOrderMapper.class);config.addMapper(XianyuGoodsConfigMapper.class);
         config.addMapper(XianyuAutomationConfigMapper.class);config.addMapper(XianyuAccountMapper.class);
         config.addMapper(XianyuKamiConfigMapper.class);config.addMapper(XianyuKamiItemMapper.class);config.addMapper(XianyuGoodsSkuMapper.class);
         var factory=new MybatisSqlSessionFactoryBean();factory.setDataSource(ds);factory.setConfiguration(config);
@@ -134,6 +136,108 @@ class OperationsFeatureTest {
         when(seller.call(eq(1L),eq("mtop.alibaba.idle.seller.pc.common.item.search"),anyMap())).thenReturn(Map.of("data",Map.of("itemSearchResponseList",List.of(Map.of("itemId","goods","idleItemSkuList",List.of(Map.of("inventoryId","00012345678901234567890","propertyList",List.of(Map.of("actualValueText","月卡","valueText","旧值")))))))));
         var found=recognition.recognize(1L,"goods","seller");assertEquals(1,found.size());assertEquals("月卡",found.getFirst().getValueText());assertEquals("00012345678901234567890",found.getFirst().getSkuId());
         assertEquals(1,db.queryForObject("SELECT sku_count FROM xianyu_goods WHERE id=1",Integer.class));
+    }
+    private final WebSocketService websocket = mock(WebSocketService.class);
+    private final SentMessageSaveService messages = mock(SentMessageSaveService.class);
+    private final AutoDeliveryService delivery = mock(AutoDeliveryService.class);
+    private DeliveryProtectionWorkflow workflow() {
+        return new DeliveryProtectionWorkflow(db, settings, guard, session.getMapper(XianyuGoodsOrderMapper.class),
+                session.getMapper(XianyuGoodsConfigMapper.class), seller, websocket, messages, delivery, new OrderDeliveryLock());
+    }
+    private void tick() {
+        db.update("UPDATE xianyu_delivery_protection_record SET next_check_at=0");
+        workflow().checkWaitingOrders();
+    }
+    private void waitForReceipts() {
+        var c=settings.get(1L);c.setBlockUnconfirmed(true);c.setUnconfirmedThreshold(2);c.setAutoDeliverWhenUnconfirmedCleared(true);c.setUnconfirmedMessage("请确认收货");settings.save(c);
+        db.update("INSERT INTO xianyu_goods_config(xianyu_account_id,xy_goods_id,xianyu_auto_delivery_on) VALUES(1,'goods',1)");
+        order(1,"a","goods");order(1,"b","goods");status(1,"a","待收货");status(1,"b","待确认收货");status(1,"new","待发货");
+        var hit=assertThrows(DeliveryProtectionException.class,()->guard.check(1L,"goods","new","123"));
+        workflow().onFailure(1L,"goods","new","chat@goofish",hit);
+    }
+    @Test void customMessagesRoundTripAndAreValidated() {
+        var c=settings.get(1L);assertEquals("",c.getBlacklistMessage());assertFalse(c.isAutoDeliverWhenUnconfirmedCleared());
+        c.setBlacklistMessage(" 黑名单通知 ");c.setLowCreditMessage("评价通知");c.setRepeatAccountMessage("店铺通知");c.setRepeatGlobalMessage("跨店通知");c.setUnconfirmedMessage("收货通知");c.setAutoDeliverWhenUnconfirmedCleared(true);
+        var saved=settings.save(c);
+        assertEquals("黑名单通知",saved.getBlacklistMessage());assertEquals("评价通知",saved.getLowCreditMessage());assertEquals("店铺通知",saved.getRepeatAccountMessage());assertEquals("跨店通知",saved.getRepeatGlobalMessage());assertEquals("收货通知",saved.getUnconfirmedMessage());assertTrue(saved.isAutoDeliverWhenUnconfirmedCleared());
+        c.setBlacklistMessage("x".repeat(1001));assertThrows(BusinessException.class,()->settings.save(c));
+    }
+    @Test void messagesAreSelectedByActualRuleAndLookupFailuresAreNotRuleHits() {
+        var c=settings.get(1L);c.setBlacklistMessage("black");c.setLowCreditMessage("credit");c.setRepeatAccountMessage("account");c.setRepeatGlobalMessage("global");c.setUnconfirmedMessage("receipt");c.setBlockLowCredit(true);settings.save(c);
+        settings.saveBlacklist(new AutomationSettingsService.BlacklistEntry(null,1L,"123","","","",true));
+        var hit=assertThrows(DeliveryProtectionException.class,()->guard.check(1L,"goods","new","123"));assertEquals(BLACKLIST,hit.rule());assertEquals("black",hit.buyerMessage());
+        db.update("DELETE FROM xianyu_buyer_blacklist");
+        when(api.callApiWithRetry(eq(1L),eq("mtop.idle.web.trade.rate.list"),anyMap(),anyString())).thenReturn(new XianyuApiCallUtils.ApiCallResult(true,"{\"data\":{\"totalCount\":0}}",null,false));
+        hit=assertThrows(DeliveryProtectionException.class,()->guard.check(1L,"goods","new","123"));assertEquals(LOW_CREDIT,hit.rule());assertEquals("credit",hit.buyerMessage());
+        when(api.callApiWithRetry(eq(1L),eq("mtop.idle.web.trade.rate.list"),anyMap(),anyString())).thenReturn(new XianyuApiCallUtils.ApiCallResult(false,null,"error",false));
+        assertFalse(assertThrows(BusinessException.class,()->guard.check(1L,"goods","new","123")) instanceof DeliveryProtectionException);
+        c.setBlockLowCredit(false);c.setBlockRepeatAccount(true);settings.save(c);order(1,"old","goods");status(1,"old","交易成功");
+        hit=assertThrows(DeliveryProtectionException.class,()->guard.check(1L,"goods","new","123"));assertEquals(REPEAT_ACCOUNT,hit.rule());assertEquals("account",hit.buyerMessage());
+        c.setBlockRepeatGlobal(true);settings.save(c);
+        hit=assertThrows(DeliveryProtectionException.class,()->guard.check(1L,"goods","new","123"));assertEquals(REPEAT_GLOBAL,hit.rule());assertEquals("global",hit.buyerMessage());
+        c.setBlockRepeatAccount(false);c.setBlockRepeatGlobal(false);c.setBlockUnconfirmed(true);settings.save(c);status(1,"old","待收货");
+        hit=assertThrows(DeliveryProtectionException.class,()->guard.check(1L,"goods","new","123"));assertEquals(UNCONFIRMED,hit.rule());assertEquals("receipt",hit.buyerMessage());
+    }
+    @Test void notificationIsOncePerOrderAndRuleEvenAcrossServiceRestart() {
+        when(websocket.isConnected(1L)).thenReturn(true);when(websocket.sendMessageWithResult(anyLong(),anyString(),anyString(),anyString())).thenReturn(true);
+        var hit=new DeliveryProtectionException(BLACKLIST,"123","black message","blocked");
+        workflow().onFailure(1L,"goods","new","chat@goofish",hit);workflow().onFailure(1L,"goods","new","chat@goofish",hit);
+        verify(websocket,times(1)).sendMessageWithResult(1L,"chat","123","black message");verify(messages).saveAiAssistantReply(1L,"chat","123","black message","goods");
+        workflow().onFailure(1L,"goods","new","chat@goofish",new DeliveryProtectionException(LOW_CREDIT,"123","credit message","blocked"));
+        verify(websocket).sendMessageWithResult(1L,"chat","123","credit message");
+        assertEquals(2,db.queryForObject("SELECT count(*) FROM xianyu_delivery_protection_record",Integer.class));
+    }
+    @Test void unknownSendResultIsNotRepeatedAndBlankMessagesAreNotSent() {
+        when(websocket.isConnected(1L)).thenReturn(true);
+        var hit=new DeliveryProtectionException(BLACKLIST,"123","message","blocked");
+        workflow().onFailure(1L,"goods","new","chat",hit);workflow().onFailure(1L,"goods","new","chat",hit);
+        verify(websocket,times(1)).sendMessageWithResult(1L,"chat","123","message");verifyNoInteractions(messages);
+        workflow().onFailure(1L,"goods","other","chat",new DeliveryProtectionException(LOW_CREDIT,"123","  ","blocked"));
+        verifyNoMoreInteractions(messages);
+        assertEquals(-1,db.queryForObject("SELECT notified FROM xianyu_delivery_protection_record WHERE order_id='new'",Integer.class));
+    }
+    @Test void thresholdTwoWaitsForZeroAndResumesOnlyOnce() {
+        waitForReceipts();status(1,"b","交易成功");tick();verifyNoInteractions(delivery);
+        assertThrows(DeliveryProtectionException.class,()->guard.check(1L,"goods","new","123"));
+        status(1,"a","交易成功");
+        doAnswer(call->{db.update("UPDATE xianyu_goods_order SET state=1 WHERE order_id='new'");return null;}).when(delivery).executeDelivery(anyLong(),eq(1L),eq("goods"),eq("chat@goofish"),eq("new"),isNull(),eq(false));
+        tick();tick();verify(delivery,times(1)).executeDelivery(anyLong(),eq(1L),eq("goods"),eq("chat@goofish"),eq("new"),isNull(),eq(false));
+        assertEquals(0,db.queryForObject("SELECT waiting FROM xianyu_delivery_protection_record WHERE rule='UNCONFIRMED'",Integer.class));
+    }
+    @Test void resumeHonorsSwitchGoodsOtherGuardsAndUnknownPlatformStatus() {
+        waitForReceipts();status(1,"a","交易成功");status(1,"b","交易成功");
+        var c=settings.get(1L);c.setAutoDeliverWhenUnconfirmedCleared(false);settings.save(c);tick();verifyNoInteractions(delivery);
+        c.setAutoDeliverWhenUnconfirmedCleared(true);settings.save(c);db.update("UPDATE xianyu_goods_config SET xianyu_auto_delivery_on=0");tick();verifyNoInteractions(delivery);
+        db.update("UPDATE xianyu_goods_config SET xianyu_auto_delivery_on=1");status(1,"a","unknown");tick();verifyNoInteractions(delivery);
+        status(1,"a","交易成功");status(1,"new","unknown");tick();verifyNoInteractions(delivery);
+        status(1,"new","待发货");settings.saveBlacklist(new AutomationSettingsService.BlacklistEntry(null,1L,"123","","","",true));tick();verifyNoInteractions(delivery);
+        db.update("DELETE FROM xianyu_buyer_blacklist");status(1,"new","交易关闭");tick();verifyNoInteractions(delivery);
+        assertEquals(0,db.queryForObject("SELECT waiting FROM xianyu_delivery_protection_record WHERE rule='UNCONFIRMED'",Integer.class));
+    }
+    @Test void disconnectedNotificationIsRecheckedAndSentAfterReconnect() {
+        waitForReceipts();verify(websocket,never()).sendMessageWithResult(anyLong(),anyString(),anyString(),anyString());
+        when(websocket.isConnected(1L)).thenReturn(true);when(websocket.sendMessageWithResult(anyLong(),anyString(),anyString(),anyString())).thenReturn(true);
+        tick();tick();verify(websocket,times(1)).sendMessageWithResult(1L,"chat","123","请确认收货");verifyNoInteractions(delivery);
+    }
+    @Test void zeroConditionRespectsBuyerAccountGoodsScopeAndStillAppliesToExemptions() {
+        var c=settings.get(1L);c.setBlockUnconfirmed(true);c.setUnconfirmedThreshold(3);settings.save(c);
+        order(1,"a","other-goods");order(2,"b","goods");status(1,"a","待收货");status(2,"b","待收货");
+        assertDoesNotThrow(()->guard.checkForResume(1L,"goods","new","123"));
+        c.setSameGoodsOnly(false);c.setExcludedGoods("goods");settings.save(c);
+        assertThrows(DeliveryProtectionException.class,()->guard.checkForResume(1L,"goods","new","123"));
+        assertDoesNotThrow(()->guard.checkForResume(1L,"goods","new","456"));
+        status(1,"a","交易成功");assertDoesNotThrow(()->guard.checkForResume(1L,"goods","new","123"));
+    }
+    @Test void refundOrLookupFailureNeverResumesAndObsoleteWarningsAreNotSent() {
+        waitForReceipts();status(1,"a","交易成功");status(1,"b","交易成功");
+        when(websocket.isConnected(1L)).thenReturn(true);
+        when(seller.call(1L,"mtop.taobao.idle.trade.merchant.full.info",Map.of("tid","new"))).thenReturn(Map.of("module",Map.of("merchantCommonData",Map.of("orderStatus","待发货","inRefund",true))));
+        tick();verifyNoInteractions(delivery);verify(websocket,never()).sendMessageWithResult(anyLong(),anyString(),anyString(),anyString());
+        when(seller.call(1L,"mtop.taobao.idle.trade.merchant.full.info",Map.of("tid","new"))).thenThrow(new BusinessException("offline"));
+        tick();verifyNoInteractions(delivery);
+        doReturn(Map.of("module",Map.of("merchantCommonData",Map.of("orderStatus","待发货")))).when(seller).call(1L,"mtop.taobao.idle.trade.merchant.full.info",Map.of("tid","new"));
+        tick();verify(delivery).executeDelivery(anyLong(),eq(1L),eq("goods"),eq("chat@goofish"),eq("new"),isNull(),eq(false));
+        verify(websocket,never()).sendMessageWithResult(anyLong(),anyString(),anyString(),anyString());
     }
     @Test void transactionalSaveReturnsFreshSettingsInsteadOfMybatisCachedValues() {
         settings.save(settings.get(1L));

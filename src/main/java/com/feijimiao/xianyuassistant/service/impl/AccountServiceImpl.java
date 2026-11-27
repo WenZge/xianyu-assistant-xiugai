@@ -32,6 +32,7 @@ import java.util.Objects;
 public class AccountServiceImpl implements AccountService {
     @Autowired private org.springframework.jdbc.core.JdbcTemplate automationDb;
     private void automationCleanup(Long id) {
+        automationDb.update("DELETE FROM xianyu_delivery_protection_record WHERE xianyu_account_id=?", id);
         automationDb.update("DELETE FROM xianyu_automation_config WHERE xianyu_account_id=?", id);
         automationDb.update("DELETE FROM xianyu_buyer_blacklist WHERE xianyu_account_id=?", id);
         automationDb.update("DELETE FROM xianyu_polish_record WHERE xianyu_account_id=?", id);

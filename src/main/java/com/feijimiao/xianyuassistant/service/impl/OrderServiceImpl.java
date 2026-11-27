@@ -37,6 +37,7 @@ import com.feijimiao.xianyuassistant.service.AccountService;
 @Slf4j
 @Service
 public class OrderServiceImpl implements OrderService {
+    @Autowired private com.feijimiao.xianyuassistant.service.delivery.DeliveryProtectionWorkflow protectionWorkflow;
     
     @Autowired
     private AccountService accountService;
@@ -463,6 +464,7 @@ public class OrderServiceImpl implements OrderService {
                 }
                 return result;
             } catch (RuntimeException e) {
+                protectionWorkflow.onFailure(accountId, xyGoodsId, orderId, existing != null ? existing.getSid() : null, e);
                 var record = orderMapper.selectByAccountIdAndOrderId(accountId, orderId);
                 if (record != null) orderMapper.updateStateContentAndFailReason(record.getId(), -1, record.getContent(), e.getMessage());
                 throw e;

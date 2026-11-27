@@ -566,11 +566,17 @@ CREATE TABLE IF NOT EXISTS xianyu_automation_config (
     blacklist_enabled INTEGER NOT NULL DEFAULT 1,
     block_low_credit INTEGER NOT NULL DEFAULT 0,
     rating_threshold INTEGER NOT NULL DEFAULT 0,
+    low_credit_message TEXT DEFAULT '',
     block_repeat_account INTEGER NOT NULL DEFAULT 0,
+    repeat_account_message TEXT DEFAULT '',
     block_repeat_global INTEGER NOT NULL DEFAULT 0,
+    repeat_global_message TEXT DEFAULT '',
     same_goods_only INTEGER NOT NULL DEFAULT 1,
     block_unconfirmed INTEGER NOT NULL DEFAULT 0,
     unconfirmed_threshold INTEGER NOT NULL DEFAULT 1,
+    unconfirmed_message TEXT DEFAULT '',
+    auto_deliver_when_unconfirmed_cleared INTEGER NOT NULL DEFAULT 0,
+    blacklist_message TEXT DEFAULT '',
     excluded_goods TEXT DEFAULT ''
 );
 CREATE TABLE IF NOT EXISTS xianyu_buyer_blacklist (
@@ -592,3 +598,19 @@ CREATE TABLE IF NOT EXISTS xianyu_polish_record (
     created_at BIGINT NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_polish_record_account ON xianyu_polish_record(xianyu_account_id, created_at);
+
+CREATE TABLE IF NOT EXISTS xianyu_delivery_protection_record (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    xianyu_account_id BIGINT NOT NULL,
+    order_id VARCHAR(64) NOT NULL,
+    goods_id VARCHAR(64) NOT NULL,
+    buyer_id VARCHAR(64) NOT NULL,
+    sid VARCHAR(128),
+    rule VARCHAR(32) NOT NULL,
+    message TEXT DEFAULT '',
+    notified INTEGER NOT NULL DEFAULT 0,
+    waiting INTEGER NOT NULL DEFAULT 0,
+    next_check_at BIGINT NOT NULL DEFAULT 0
+);
+CREATE UNIQUE INDEX IF NOT EXISTS idx_delivery_protection_once ON xianyu_delivery_protection_record(xianyu_account_id, order_id, rule);
+CREATE INDEX IF NOT EXISTS idx_delivery_protection_due ON xianyu_delivery_protection_record(next_check_at);

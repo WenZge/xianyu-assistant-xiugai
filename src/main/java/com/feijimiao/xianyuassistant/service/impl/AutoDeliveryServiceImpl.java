@@ -36,6 +36,7 @@ import java.util.List;
 @Slf4j
 @Service
 public class AutoDeliveryServiceImpl implements AutoDeliveryService {
+    @Autowired private com.feijimiao.xianyuassistant.service.delivery.DeliveryProtectionWorkflow protectionWorkflow;
     
     @Autowired
     private XianyuGoodsConfigMapper goodsConfigMapper;
@@ -358,10 +359,13 @@ public class AutoDeliveryServiceImpl implements AutoDeliveryService {
                 orderMapper.updateDeliveredCount(targetRecordId, plan.contents().size());
                 updateRecordState(targetRecordId, 1, plan.text(), null);
             } catch (Exception e) {
+                protectionWorkflow.onFailure(accountId, xyGoodsId, orderId, sId, e);
                 log.error("【账号{}】发货失败: orderId={}", accountId, orderId, e);
                 var saved = orderMapper.selectByAccountIdAndOrderId(accountId, orderId);
+                if (saved != null) targetRecordId = saved.getId();
                 updateRecordState(targetRecordId, -1, saved != null ? saved.getContent() : null, e.getMessage());
-                emailNotifyService.sendAutoDeliveryFailEmail(null, xyGoodsId, orderId, e.getMessage());
+                if (!(e instanceof com.feijimiao.xianyuassistant.service.delivery.DeliveryProtectionException))
+                    emailNotifyService.sendAutoDeliveryFailEmail(null, xyGoodsId, orderId, e.getMessage());
             }
         }
     }

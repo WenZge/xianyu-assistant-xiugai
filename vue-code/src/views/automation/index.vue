@@ -50,14 +50,21 @@ onUnmounted(()=>{generation++;if(timer)clearInterval(timer)})
       </form>
       <section v-if="tab==='polish'" class="card"><div class="row"><h2>擦亮记录</h2><button @click="refresh().catch(()=>{})">刷新</button></div><div class="table-wrap"><table><thead><tr><th>商品ID</th><th>结果</th><th>说明</th><th>时间</th></tr></thead><tbody><tr v-for="r in records" :key="r.id"><td>{{r.goods_id}}</td><td :class="r.success?'good':'bad'">{{r.success?'成功':'失败'}}</td><td>{{r.message}}</td><td>{{date(r.created_at)}}</td></tr><tr v-if="!records.length"><td colspan="4" class="empty">暂无擦亮记录</td></tr></tbody></table></div><footer><span>共 {{total}} 条 · 第 {{page}} 页</span><button :disabled="page<=1" @click="flip(-1)">上一页</button><button :disabled="page*20>=total" @click="flip(1)">下一页</button></footer></section>
       <form v-show="tab==='protection'" class="card" @submit.prevent="save">
-        <h2>发货前检查</h2><p class="hint">命中规则时暂停发货，不扣新卡密、不发送内容。手动重试也会重新检查，原因可在发货记录查看。查询失败会暂停发货，核实后再重试。</p>
+        <h2>发货前检查</h2><p class="hint">命中规则时暂停发货，不扣新卡密、不发送发货内容，可发送对应的自定义保护消息。手动重试也会重新检查，原因可在发货记录查看。查询失败会暂停发货，核实后再重试。</p>
         <label class="option"><span>黑名单拦截<small>优先检查通用和当前账号的黑名单，按买家用户 ID 精确匹配。</small></span><input v-model="config.blacklistEnabled" type="checkbox" /></label>
+        <label v-if="config.blacklistEnabled" class="field">黑名单保护消息<textarea v-model="config.blacklistMessage" maxlength="1000" rows="3" placeholder="触发此保护时发给买家的消息，留空不发送" /><small>最多 1000 字，同一订单的同一种保护只发送一次。</small></label>
         <label class="option"><span>买家被评价数保护<small>买家被评价总数小于或等于阈值时暂停。</small></span><input v-model="config.blockLowCredit" type="checkbox" /></label>
+        <label v-if="config.blockLowCredit" class="field">被评价数保护消息<textarea v-model="config.lowCreditMessage" maxlength="1000" rows="3" placeholder="触发此保护时发给买家的消息，留空不发送" /><small>最多 1000 字，同一订单的同一种保护只发送一次。</small></label>
         <label v-if="config.blockLowCredit" class="field">被评价数阈值<input v-model.number="config.ratingThreshold" type="number" min="0" max="1000000" required /></label>
         <label class="option"><span>当前账号重复购买保护<small>买家在当前账号有其他有效历史订单时暂停。</small></span><input v-model="config.blockRepeatAccount" type="checkbox" /></label>
+        <label v-if="config.blockRepeatAccount" class="field">当前账号重复购买保护消息<textarea v-model="config.repeatAccountMessage" maxlength="1000" rows="3" placeholder="触发此保护时发给买家的消息，留空不发送" /><small>最多 1000 字，同一订单的同一种保护只发送一次。</small></label>
         <label class="option"><span>跨账号重复购买保护<small>买家在本系统任一账号有其他有效历史订单时暂停。</small></span><input v-model="config.blockRepeatGlobal" type="checkbox" /></label>
+        <label v-if="config.blockRepeatGlobal" class="field">跨账号重复购买保护消息<textarea v-model="config.repeatGlobalMessage" maxlength="1000" rows="3" placeholder="触发此保护时发给买家的消息，留空不发送" /><small>最多 1000 字，同一订单的同一种保护只发送一次。</small></label>
         <label class="option"><span>待确认收货保护<small>买家在当前账号的待收货订单达到阈值时暂停。</small></span><input v-model="config.blockUnconfirmed" type="checkbox" /></label>
+        <label v-if="config.blockUnconfirmed" class="field">待确认收货保护消息<textarea v-model="config.unconfirmedMessage" maxlength="1000" rows="3" placeholder="触发此保护时发给买家的消息，留空不发送" /><small>最多 1000 字，同一订单的同一种保护只发送一次。</small></label>
         <label v-if="config.blockUnconfirmed" class="field">待收货订单阈值<input v-model.number="config.unconfirmedThreshold" type="number" min="1" max="1000" required /></label>
+        <label v-if="config.blockUnconfirmed" class="option"><span>没有待确认收货订单时自动发货<small>因本保护暂停的订单，等待统计范围内待收货订单数归零后自动重试；仍需商品开启自动发货并通过其他保护。约每分钟检查一次。</small></span><input v-model="config.autoDeliverWhenUnconfirmedCleared" type="checkbox" /></label>
+        <p class="hint">多条保护同时命中时按黑名单、被评价数、重复购买、待确认收货顺序检查；两种重复购买保护同时开启时使用跨账号消息。通知需要聊天连接及买家会话，恢复连接后会重新核实并发送仍适用的消息。</p>
         <label class="option"><span>只统计同一商品<small>用于重复购买和待确认收货保护；关闭后统计所有商品。</small></span><input v-model="config.sameGoodsOnly" type="checkbox" /></label>
         <label class="field">豁免商品 ID<textarea v-model="config.excludedGoods" maxlength="2000" rows="2" placeholder="多个商品用逗号或换行分隔" /><small>豁免信用、重复购买和待收货检查，黑名单仍生效。</small></label>
         <p class="hint">历史订单以本系统已记录的买家订单为范围，发货时再向平台核实状态；不包含尚未记录到本系统的订单。</p><footer><button class="primary" :disabled="busy" type="submit">保存设置</button></footer>

@@ -31,12 +31,22 @@ public class AutomationSettingsService {
         if (configs.selectById(value.getXianyuAccountId()) == null) configs.insert(old);
         // 仅更新用户可编辑字段，避免覆盖后台运行进度和租约。
         value.setExcludedGoods(value.getExcludedGoods() == null ? "" : value.getExcludedGoods().trim());
+        value.setBlacklistMessage(normalizeMessage(value.getBlacklistMessage()));
+        value.setLowCreditMessage(normalizeMessage(value.getLowCreditMessage()));
+        value.setRepeatAccountMessage(normalizeMessage(value.getRepeatAccountMessage()));
+        value.setRepeatGlobalMessage(normalizeMessage(value.getRepeatGlobalMessage()));
+        value.setUnconfirmedMessage(normalizeMessage(value.getUnconfirmedMessage()));
         configs.updateSettings(value);
         if (value.isPolishEnabled() && (!old.isPolishEnabled() || old.getPolishIntervalHours() != value.getPolishIntervalHours())) {
             long next = old.getLastPolishAt() > 0 ? Math.max(System.currentTimeMillis(), old.getLastPolishAt() + value.getPolishIntervalHours() * 3600000L) : System.currentTimeMillis();
             configs.reschedule(value.getXianyuAccountId(), next);
         }
         return get(value.getXianyuAccountId());
+    }
+    private String normalizeMessage(String message) {
+        String text = Objects.toString(message, "").trim();
+        if (text.length() > 1000) throw new BusinessException("保护消息不能超过1000字");
+        return text;
     }
     public record BlacklistEntry(Long id, Long xianyuAccountId, @NotBlank @Pattern(regexp="[0-9]{1,30}") String buyerId,
                                  @Size(max=100) String buyerName, @Size(max=200) String reason,

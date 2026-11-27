@@ -1,6 +1,7 @@
 import { request } from '@/utils/request'
 export interface AutomationConfig {
   xianyuAccountId: number; polishEnabled: boolean; polishIntervalHours: number; nextPolishAt: number; lastPolishAt: number; runningUntil: number; polishResult: string
+  blacklistMessage: string; lowCreditMessage: string; repeatAccountMessage: string; repeatGlobalMessage: string; unconfirmedMessage: string; autoDeliverWhenUnconfirmedCleared: boolean
   blacklistEnabled: boolean; blockLowCredit: boolean; ratingThreshold: number; blockRepeatAccount: boolean; blockRepeatGlobal: boolean; sameGoodsOnly: boolean; blockUnconfirmed: boolean; unconfirmedThreshold: number; excludedGoods: string
 }
 export interface BlacklistEntry { id: number; xianyu_account_id: number | null; buyer_id: string; buyer_name: string; reason: string; goods_id: string; enabled: number }
