@@ -14,7 +14,7 @@ const page = ref(1)
 const loading = ref(false)
 const saving = ref(false)
 const retryingId = ref<number | null>(null)
-const actionNames = { RATE: '评价买家', FLOWER: '索要小红花', THANKS: '收货致谢' }
+const actionNames = { RATE: '评价买家', FLOWER: '索要小红花', RECEIVE_FLOWER: '收下小花', THANKS: '收货致谢' }
 const states: Record<number, string> = { 0: '等待执行', 1: '成功', 2: '执行中', 3: '已跳过', '-1': '失败' }
 let timer: ReturnType<typeof setInterval> | undefined
 let generation = 0
@@ -76,7 +76,7 @@ onUnmounted(() => { generation++; if (timer) clearInterval(timer) })
 <template>
   <div class="interaction-page">
     <header class="page-heading">
-      <div><h1>买家互动</h1><p>确认收货后，自动完成评价、求小红花与致谢。</p></div>
+      <div><h1>买家互动</h1><p>确认收货后，自动完成评价、求小红花、收下小花与致谢。</p></div>
       <select v-model="accountId" :disabled="saving" aria-label="选择闲鱼账号" @change="loadAccount">
         <option v-if="!accounts.length" :value="null">暂无账号</option>
         <option v-for="account in accounts" :key="account.id" :value="account.id">{{ account.accountNote || account.unb }}</option>
@@ -87,12 +87,13 @@ onUnmounted(() => { generation++; if (timer) clearInterval(timer) })
     <template v-else>
       <form class="settings-card" @submit.prevent="save">
         <div class="card-heading"><h2>收货后自动互动</h2><span>当前账号独立生效</span></div>
-        <p class="hint">三项开关默认关闭。保存后处理新完成的卖出订单；每个订单的每项互动仅执行一次。失败记录可在核实平台状态后重试。</p>
+        <p class="hint">四项开关默认关闭。保存后处理新完成的卖出订单；每个订单的每项互动仅执行一次。失败记录可在核实平台状态后重试。</p>
         <label class="option"><span><strong>评价买家</strong><small>核实交易成功后，自动给买家好评。</small></span><input v-model="config.autoRate" type="checkbox" role="switch" :disabled="saving" /></label>
         <label class="text-label" for="rate-content">好评文案</label>
         <textarea id="rate-content" v-model="config.rateContent" required maxlength="200" rows="3" :disabled="saving" />
         <div class="counter">{{ config.rateContent.length }} / 200</div>
         <label class="option"><span><strong>索要小红花</strong><small>平台允许求花时，自动向买家发送小红花请求。</small></span><input v-model="config.autoFlower" type="checkbox" role="switch" :disabled="saving" /></label>
+        <label class="option"><span><strong>自动收下卖家送的小花</strong><small>收到送花卡片后，自动提交收下操作。</small></span><input v-model="config.autoReceiveFlower" type="checkbox" role="switch" :disabled="saving" /></label>
         <label class="option"><span><strong>收货致谢</strong><small>通过当前账号的聊天连接发送感谢消息。</small></span><input v-model="config.autoThanks" type="checkbox" role="switch" :disabled="saving" /></label>
         <label class="text-label" for="thanks-content">致谢文案</label>
         <textarea id="thanks-content" v-model="config.thanksContent" required maxlength="200" rows="3" :disabled="saving" />

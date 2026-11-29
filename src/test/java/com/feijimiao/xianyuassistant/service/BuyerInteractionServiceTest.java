@@ -26,7 +26,10 @@ class BuyerInteractionServiceTest {
         when(accounts.selectById(anyLong())).thenReturn(new XianyuAccount());
     }
     private XianyuBuyerInteractionConfig config(Long id, boolean rate, boolean flower, boolean thanks) {
-        var c = new XianyuBuyerInteractionConfig(); c.setXianyuAccountId(id); c.setAutoRate(rate); c.setAutoFlower(flower); c.setAutoThanks(thanks); c.setEnabledSince(1L); return c;
+        return config(id, rate, flower, false, thanks);
+    }
+    private XianyuBuyerInteractionConfig config(Long id, boolean rate, boolean flower, boolean receiveFlower, boolean thanks) {
+        var c = new XianyuBuyerInteractionConfig(); c.setXianyuAccountId(id); c.setAutoRate(rate); c.setAutoFlower(flower); c.setAutoReceiveFlower(receiveFlower); c.setAutoThanks(thanks); c.setEnabledSince(1L); return c;
     }
     private ChatMessageData signal(Long account, String order) {
         var m = new ChatMessageData(); m.setXianyuAccountId(account); m.setContentType(26); m.setMsgContent("[买家确认收货，交易成功]"); m.setOrderId(order); m.setSId("chat@goofish"); m.setSenderUserId("buyer"); return m;
@@ -56,6 +59,19 @@ class BuyerInteractionServiceTest {
         var m = signal(1L,"order"); m.setContentType(1); service.onReceipt(m);
         verifyNoInteractions(configs,records,api,websocket);
     }
+    @Test void receiveFlowerUsesLocalOrderWhenCardHasOnlyPnmId() {
+        var c = config(1L, false, false, true, false); when(configs.selectById(1L)).thenReturn(c);
+        var local = new XianyuGoodsOrder(); local.setOrderId("order"); local.setSid("chat@goofish"); local.setBuyerUserId("buyer"); local.setXyGoodsId("goods");
+        when(orders.selectByPnmId(1L, "pnm")).thenReturn(local);
+        var m = new ChatMessageData(); m.setXianyuAccountId(1L); m.setContentType(32); m.setMsgContent("买家送你一朵小花"); m.setPnmId("pnm");
+        service.onReceiveFlower(m);
+        var capture = ArgumentCaptor.forClass(XianyuBuyerInteractionRecord.class); verify(records).enqueue(capture.capture());
+        assertEquals("RECEIVE_FLOWER", capture.getValue().getAction()); assertEquals("order", capture.getValue().getOrderId());
+    }
+    @Test void flowerSignalIgnoresRequestToSendFlower() {
+        var m = new ChatMessageData(); m.setContentType(32); m.setMsgContent("求花");
+        assertFalse(BuyerInteractionService.receiveFlowerSignal(m));
+    }
     @Test void oldMessagesDoNotTriggerAfterEnabling() {
         var c = config(1L,true,true,true); c.setEnabledSince(100L); when(configs.selectById(1L)).thenReturn(c);
         var m = signal(1L,"order"); m.setMessageTime(99L); service.onReceipt(m);
@@ -76,6 +92,10 @@ class BuyerInteractionServiceTest {
     @Test void sendsFlowerOnlyForExactCompletedOrder() {
         var t = task("FLOWER"); when(configs.selectById(1L)).thenReturn(config(1L,true,true,true)); when(api.completedOrders(1L,"order",1)).thenReturn(List.of(completed("other",0,true),completed("order",0,true)));
         service.runDueTasks(); assertEquals(1,t.getState()); verify(api).flower(1L,"order");
+    }
+    @Test void receivesFlowerForCompletedOrder() {
+        var t = task("RECEIVE_FLOWER"); when(configs.selectById(1L)).thenReturn(config(1L,false,false,true,false)); when(api.completedOrders(1L,"order",1)).thenReturn(List.of(completed("order",0,false)));
+        service.runDueTasks(); assertEquals(1,t.getState()); verify(api).receiveFlower(1L,"order");
     }
     @Test void disabledActionIsSkippedAtExecutionTime() {
         var t = task("RATE"); when(configs.selectById(1L)).thenReturn(config(1L,false,true,false)); service.runDueTasks();

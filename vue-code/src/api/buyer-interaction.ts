@@ -4,6 +4,7 @@ export interface BuyerInteractionConfig {
   xianyuAccountId: number
   autoRate: boolean
   autoFlower: boolean
+  autoReceiveFlower: boolean
   autoThanks: boolean
   rateContent: string
   thanksContent: string
@@ -12,7 +13,7 @@ export interface BuyerInteractionConfig {
 export interface InteractionRecord {
   id: number
   orderId: string
-  action: 'RATE' | 'FLOWER' | 'THANKS'
+  action: 'RATE' | 'FLOWER' | 'RECEIVE_FLOWER' | 'THANKS'
   state: number
   content: string
   resultMessage: string

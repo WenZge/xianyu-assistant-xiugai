@@ -40,7 +40,7 @@ class FeatureSchemaMigrationTest {
             assertEquals(0,jdbc.queryForObject("SELECT delivered_count FROM xianyu_goods_order WHERE id=1",Integer.class));
             assertNull(jdbc.queryForObject("SELECT delivery_payload FROM xianyu_goods_order WHERE id=1",String.class));
             jdbc.update("INSERT INTO xianyu_buyer_interaction_config (xianyu_account_id) VALUES (1)");
-            assertEquals(0,jdbc.queryForObject("SELECT auto_rate + auto_flower + auto_thanks FROM xianyu_buyer_interaction_config",Integer.class));
+            assertEquals(0,jdbc.queryForObject("SELECT auto_rate + auto_flower + auto_receive_flower + auto_thanks FROM xianyu_buyer_interaction_config",Integer.class));
         } finally { ds.destroy(); }
     }
 }

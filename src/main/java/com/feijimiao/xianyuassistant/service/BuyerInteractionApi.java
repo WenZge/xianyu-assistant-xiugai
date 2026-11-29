@@ -47,4 +47,11 @@ public class BuyerInteractionApi {
         if (Boolean.FALSE.equals(data.get("success")) || Boolean.FALSE.equals(map(data.get("module")).get("success")))
             throw new BusinessException("平台拒绝求小红花");
     }
+
+    /** 收下订单卡片中的小红花。 */
+    public void receiveFlower(Long accountId, String orderId) {
+        var data = call(accountId, "mtop.taobao.idlemessage.red.flower.receive", Map.of("orderId", orderId));
+        if (Boolean.FALSE.equals(data.get("success")) || Boolean.FALSE.equals(map(data.get("module")).get("success")))
+            throw new BusinessException("平台拒绝收下小红花");
+    }
 }

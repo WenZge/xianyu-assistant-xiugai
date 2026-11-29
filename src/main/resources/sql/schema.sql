@@ -530,6 +530,7 @@ CREATE TABLE IF NOT EXISTS xianyu_buyer_interaction_config (
     xianyu_account_id BIGINT PRIMARY KEY,
     auto_rate INTEGER DEFAULT 0,
     auto_flower INTEGER DEFAULT 0,
+    auto_receive_flower INTEGER DEFAULT 0,
     auto_thanks INTEGER DEFAULT 0,
     rate_content TEXT DEFAULT '感谢惠顾，欢迎下次光临！',
     thanks_content TEXT DEFAULT '亲，感谢支持！有任何问题随时找我~',

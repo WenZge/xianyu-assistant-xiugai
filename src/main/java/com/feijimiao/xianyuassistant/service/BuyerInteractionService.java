@@ -72,6 +72,17 @@ public class BuyerInteractionService {
         return Set.of("[买家确认收货，交易成功]", "[交易成功]", "交易成功", "快给ta一个评价吧~", "快给ta一个评价吧～")
                 .contains(message.getMsgContent() == null ? "" : message.getMsgContent().trim());
     }
+
+    /** 小红花赠送卡片是系统消息，通常不会复用收货成功文案。 */
+    public static boolean receiveFlowerSignal(ChatMessageData message) {
+        if (message == null || Integer.valueOf(1).equals(message.getContentType())) return false;
+        String content = Objects.toString(message.getMsgContent(), "").trim();
+        if (content.isBlank()) content = Objects.toString(message.getCompleteMsg(), "").trim();
+        if (content.isBlank()) return false;
+        boolean flower = content.contains("小红花") || content.contains("小花");
+        boolean sent = content.contains("送") || content.contains("赠") || content.contains("给你") || content.contains("收到") || content.contains("收下");
+        return flower && sent && !content.contains("求花") && !content.contains("索要");
+    }
     public void onReceipt(ChatMessageData message) {
         if (!receiptSignal(message) || message.getXianyuAccountId() == null) return;
         synchronized (lock(message.getXianyuAccountId())) {
@@ -84,6 +95,28 @@ public class BuyerInteractionService {
             } else {
                 discover(config, message);
             }
+        }
+    }
+
+    public void onReceiveFlower(ChatMessageData message) {
+        if (!receiveFlowerSignal(message) || message.getXianyuAccountId() == null) return;
+        synchronized (lock(message.getXianyuAccountId())) {
+            var config = getConfig(message.getXianyuAccountId());
+            if (!Boolean.TRUE.equals(config.getAutoReceiveFlower())) return;
+            if (message.getMessageTime() != null && config.getEnabledSince() != null && message.getMessageTime() < config.getEnabledSince()) return;
+            String orderId = message.getOrderId();
+            var local = orderId == null || orderId.isBlank()
+                    ? (message.getPnmId() == null || message.getPnmId().isBlank() ? null : orders.selectByPnmId(message.getXianyuAccountId(), message.getPnmId()))
+                    : null;
+            if (orderId == null || orderId.isBlank()) orderId = local == null ? null : local.getOrderId();
+            if (orderId == null || orderId.isBlank()) {
+                log.debug("【账号{}】收到小红花消息但未解析到订单号，跳过自动收花: pnmId={}", message.getXianyuAccountId(), message.getPnmId());
+                return;
+            }
+            String sid = message.getSId() == null || message.getSId().isBlank() ? local == null ? null : local.getSid() : message.getSId();
+            String buyerId = message.getSenderUserId() == null || message.getSenderUserId().isBlank() ? local == null ? null : local.getBuyerUserId() : message.getSenderUserId();
+            String goodsId = message.getXyGoodsId() == null || message.getXyGoodsId().isBlank() ? local == null ? null : local.getXyGoodsId() : message.getXyGoodsId();
+            enqueueAction(config, orderId, sid, buyerId, goodsId, "RECEIVE_FLOWER");
         }
     }
     @Scheduled(fixedDelay = 60000, initialDelay = 60000)
@@ -127,13 +160,16 @@ public class BuyerInteractionService {
     private void enqueue(XianyuBuyerInteractionConfig config, String orderId, String sid, String buyerId, String goodsId) {
         for (String action : List.of("RATE", "FLOWER", "THANKS")) {
             if (!enabled(config, action)) continue;
-            var record = new XianyuBuyerInteractionRecord();
-            record.setXianyuAccountId(config.getXianyuAccountId()); record.setOrderId(orderId); record.setAction(action);
-            record.setSid(sid); record.setBuyerUserId(buyerId); record.setXyGoodsId(goodsId);
-            record.setContent("RATE".equals(action) ? config.getRateContent() : "THANKS".equals(action) ? config.getThanksContent() : "索要小红花");
-            record.setNextRunAt(System.currentTimeMillis() + ("THANKS".equals(action) ? 0 : 20000));
-            record.setUpdatedAt(System.currentTimeMillis()); records.enqueue(record);
+            enqueueAction(config, orderId, sid, buyerId, goodsId, action);
         }
+    }
+    private void enqueueAction(XianyuBuyerInteractionConfig config, String orderId, String sid, String buyerId, String goodsId, String action) {
+        var record = new XianyuBuyerInteractionRecord();
+        record.setXianyuAccountId(config.getXianyuAccountId()); record.setOrderId(orderId); record.setAction(action);
+        record.setSid(sid); record.setBuyerUserId(buyerId); record.setXyGoodsId(goodsId);
+        record.setContent("RATE".equals(action) ? config.getRateContent() : "THANKS".equals(action) ? config.getThanksContent() : "RECEIVE_FLOWER".equals(action) ? "自动收下小红花" : "索要小红花");
+        record.setNextRunAt(System.currentTimeMillis() + ("THANKS".equals(action) || "RECEIVE_FLOWER".equals(action) ? 0 : 20000));
+        record.setUpdatedAt(System.currentTimeMillis()); records.enqueue(record);
     }
     static Long finishTime(Object value) {
         String text = text(value); if (text.isBlank()) return null;
@@ -148,7 +184,7 @@ public class BuyerInteractionService {
                 && !Boolean.parseBoolean(text(common.get("inRefund"))) && !"1".equals(text(common.get("inRefund")));
     }
     private boolean enabled(XianyuBuyerInteractionConfig config, String action) {
-        return switch (action) { case "RATE" -> Boolean.TRUE.equals(config.getAutoRate()); case "FLOWER" -> Boolean.TRUE.equals(config.getAutoFlower()); case "THANKS" -> Boolean.TRUE.equals(config.getAutoThanks()); default -> false; };
+        return switch (action) { case "RATE" -> Boolean.TRUE.equals(config.getAutoRate()); case "FLOWER" -> Boolean.TRUE.equals(config.getAutoFlower()); case "RECEIVE_FLOWER" -> Boolean.TRUE.equals(config.getAutoReceiveFlower()); case "THANKS" -> Boolean.TRUE.equals(config.getAutoThanks()); default -> false; };
     }
     @Scheduled(fixedDelay = 5000, initialDelay = 30000)
     public void runDueTasks() {
@@ -181,6 +217,7 @@ public class BuyerInteractionService {
                 if (!available) { postpone(record, "平台尚未提供求花操作，可能已求花"); return; }
                 api.flower(record.getXianyuAccountId(), record.getOrderId());
             }
+            case "RECEIVE_FLOWER" -> api.receiveFlower(record.getXianyuAccountId(), record.getOrderId());
             case "THANKS" -> {
                 if (record.getSid() == null || record.getSid().isBlank()) {
                     var local = orders.selectByAccountIdAndOrderId(record.getXianyuAccountId(), record.getOrderId());
