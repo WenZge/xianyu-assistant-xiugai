@@ -10,6 +10,17 @@ ENV TZ=Asia/Shanghai \
 
 COPY app.jar /app/app.jar
 
+# Use HTTPS when runner networks cannot reach Ubuntu mirrors on port 80.
+# Cover both legacy .list files and deb822 .sources files.
+RUN find /etc/apt -type f \( -name '*.list' -o -name '*.sources' \) \
+       -exec sed -i \
+       -e 's|http://archive.ubuntu.com/ubuntu|https://archive.ubuntu.com/ubuntu|g' \
+       -e 's|http://security.ubuntu.com/ubuntu|https://security.ubuntu.com/ubuntu|g' {} + \
+    && printf '%s\n' \
+       'Acquire::Retries "3";' \
+       'Acquire::http::Timeout "30";' \
+       'Acquire::https::Timeout "30";' \
+       'APT::Update::Error-Mode "any";' > /etc/apt/apt.conf.d/80-build-network
 # Use the Playwright version inside this JAR to install matching Chromium.
 RUN mkdir -p /app/dbdata /app/logs /app/ms-playwright \
     && java -Dloader.main=com.microsoft.playwright.CLI \
