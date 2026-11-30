@@ -50,7 +50,8 @@ public class BuyerInteractionApi {
 
     /** 收下订单卡片中的小红花。 */
     public void receiveFlower(Long accountId, String orderId) {
-        var data = call(accountId, "mtop.taobao.idlemessage.red.flower.receive", Map.of("orderId", orderId));
+        var data = call(accountId, "mtop.taobao.red.flower.seller.receive", Map.of(
+                "orderNo", orderId, "drawModel", 0, "channel", "", "bizType", ""));
         if (Boolean.FALSE.equals(data.get("success")) || Boolean.FALSE.equals(map(data.get("module")).get("success")))
             throw new BusinessException("平台拒绝收下小红花");
     }
