@@ -5,7 +5,6 @@ import com.feijimiao.xianyuassistant.entity.XianyuGoodsOrder;
 import com.feijimiao.xianyuassistant.exception.BusinessException;
 import com.feijimiao.xianyuassistant.mapper.XianyuGoodsOrderMapper;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -21,13 +20,14 @@ public class DeliveryPlanService {
     private final DeliveryStrategyResolver resolver;
     private final XianyuGoodsOrderMapper orders;
     private final DeliveryProtectionService protection;
+    private final InventoryTransaction inventory;
     private final ObjectMapper json = new ObjectMapper();
     public DeliveryPlanService(OrderDetailFetcher fetcher, DeliveryConfigSelector selector,
-                               DeliveryStrategyResolver resolver, XianyuGoodsOrderMapper orders, DeliveryProtectionService protection) {
+                               DeliveryStrategyResolver resolver, XianyuGoodsOrderMapper orders, DeliveryProtectionService protection, InventoryTransaction inventory) {
         this.fetcher = fetcher; this.selector = selector; this.resolver = resolver; this.orders = orders; this.protection = protection;
+        this.inventory = inventory;
     }
 
-    @Transactional(rollbackFor = Exception.class)
     public Plan prepare(Long accountId, String goodsId, String orderId, String sid, String buyerName, boolean offline) {
         if (orderId == null || orderId.isBlank()) throw new BusinessException("缺少订单ID，无法核实规格和数量");
         var existing = orders.selectByAccountIdAndOrderId(accountId, orderId);
@@ -52,6 +52,24 @@ public class DeliveryPlanService {
         if (detail.buyNum == null || detail.buyNum < 1 || detail.buyNum > 100)
             throw new BusinessException("订单购买数量缺失或超出1至100件，请人工核实");
         protection.check(accountId, goodsId, orderId, detail.buyerUserId);
+        // Platform calls above run without holding an inventory transaction or SQLite read snapshot.
+        return inventory.execute(() -> reserve(accountId, goodsId, orderId, sid, buyerName, offline, detail));
+    }
+
+    private Plan reserve(Long accountId, String goodsId, String orderId, String sid, String buyerName,
+                         boolean offline, OrderDetailFetcher.OrderDetailInfo detail) {
+        // Another worker may have reserved this order while the platform request was in flight.
+        var existing = orders.selectByAccountIdAndOrderId(accountId, orderId);
+        if (existing != null && !goodsId.equals(existing.getXyGoodsId()))
+            throw new BusinessException("订单商品与当前商品不一致");
+        if (existing != null && existing.getDeliveryPayload() != null && !existing.getDeliveryPayload().isBlank()) {
+            try {
+                Plan plan = json.readValue(existing.getDeliveryPayload(), Plan.class);
+                checkLength(plan, offline);
+                return plan;
+            } catch (BusinessException e) { throw e; }
+            catch (Exception e) { throw new BusinessException("已预留发货内容读取失败，请检查发货记录", e); }
+        }
         var config = selector.select(accountId, goodsId, detail.skuId);
         var context = DeliveryContext.builder().accountId(accountId).xyGoodsId(goodsId).orderId(orderId)
                 .sId(sid).buyerUserName(detail.buyerUserName != null ? detail.buyerUserName : buyerName)

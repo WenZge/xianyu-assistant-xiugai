@@ -77,11 +77,11 @@ public class BuyerInteractionService {
     public static boolean receiveFlowerSignal(ChatMessageData message) {
         if (message == null || Integer.valueOf(1).equals(message.getContentType())) return false;
         String content = Objects.toString(message.getMsgContent(), "").trim();
-        if (content.isBlank()) content = Objects.toString(message.getCompleteMsg(), "").trim();
         if (content.isBlank()) return false;
-        boolean flower = content.contains("小红花") || content.contains("小花");
-        boolean sent = content.contains("送") || content.contains("赠") || content.contains("给你") || content.contains("收到") || content.contains("收下");
-        return flower && sent && !content.contains("求花") && !content.contains("索要");
+        if (List.of("求花", "索要", "求送", "送我", "送给我", "送TA", "送ta", "送给TA", "送给ta", "送卖家", "送给卖家", "已收下", "已经收下", "已领取", "已经领取", "收花成功")
+                .stream().anyMatch(content::contains)) return false;
+        return java.util.regex.Pattern.compile("(?:送你|送给你|送了你|赠予你|收到|收下).*?(?:小红花|小花)|(?:小红花|小花).*?(?:待领取|待收下)")
+                .matcher(content).find();
     }
     public void onReceipt(ChatMessageData message) {
         if (!receiptSignal(message) || message.getXianyuAccountId() == null) return;
@@ -113,8 +113,15 @@ public class BuyerInteractionService {
                 log.debug("【账号{}】收到小红花消息但未解析到订单号，跳过自动收花: pnmId={}", message.getXianyuAccountId(), message.getPnmId());
                 return;
             }
+            String candidateOrderId = orderId;
+            var verified = api.completedOrders(message.getXianyuAccountId(), orderId, 1).stream()
+                    .filter(item -> candidateOrderId.equals(text(map(item.get("commonData")).get("orderId"))) && completed(item))
+                    .findFirst();
+            // This endpoint returns the current account's sold orders. Bought orders cannot create seller tasks.
+            if (verified.isEmpty()) return;
             String sid = message.getSId() == null || message.getSId().isBlank() ? local == null ? null : local.getSid() : message.getSId();
-            String buyerId = message.getSenderUserId() == null || message.getSenderUserId().isBlank() ? local == null ? null : local.getBuyerUserId() : message.getSenderUserId();
+            String buyerId = text(map(verified.get().get("buyerInfoVO")).get("buyerId"));
+            if (buyerId.isBlank()) buyerId = text(map(verified.get().get("buyerInfoVO")).get("userId"));
             String goodsId = message.getXyGoodsId() == null || message.getXyGoodsId().isBlank() ? local == null ? null : local.getXyGoodsId() : message.getXyGoodsId();
             enqueueAction(config, orderId, sid, buyerId, goodsId, "RECEIVE_FLOWER");
         }

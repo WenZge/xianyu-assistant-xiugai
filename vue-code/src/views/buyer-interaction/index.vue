@@ -93,7 +93,7 @@ onUnmounted(() => { generation++; if (timer) clearInterval(timer) })
         <textarea id="rate-content" v-model="config.rateContent" required maxlength="200" rows="3" :disabled="saving" />
         <div class="counter">{{ config.rateContent.length }} / 200</div>
         <label class="option"><span><strong>索要小红花</strong><small>平台允许求花时，自动向买家发送小红花请求。</small></span><input v-model="config.autoFlower" type="checkbox" role="switch" :disabled="saving" /></label>
-        <label class="option"><span><strong>自动收下卖家送的小花</strong><small>收到送花卡片后，自动提交收下操作。</small></span><input v-model="config.autoReceiveFlower" type="checkbox" role="switch" :disabled="saving" /></label>
+        <label class="option"><span><strong>自动收下买家送的小花</strong><small>核实为已完成的卖出订单后，自动收下买家赠送的小花。</small></span><input v-model="config.autoReceiveFlower" type="checkbox" role="switch" :disabled="saving" /></label>
         <label class="option"><span><strong>收货致谢</strong><small>通过当前账号的聊天连接发送感谢消息。</small></span><input v-model="config.autoThanks" type="checkbox" role="switch" :disabled="saving" /></label>
         <label class="text-label" for="thanks-content">致谢文案</label>
         <textarea id="thanks-content" v-model="config.thanksContent" required maxlength="200" rows="3" :disabled="saving" />

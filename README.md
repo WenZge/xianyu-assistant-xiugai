@@ -60,7 +60,7 @@
 
 ## 新增：多规格发货与买家互动
 
-支持按 SKU 独立绑定发货文本或卡密仓库、按购买数量发货，以及按账号配置收货后自动评价、求小红花、收下卖家送的小花、致谢。详见 [配置与使用说明](docs/MULTI_SKU_AND_BUYER_INTERACTION.md)。Windows 可双击 `start-windows.cmd` 启动已构建的 JAR。
+支持按 SKU 独立绑定发货文本或卡密仓库、按购买数量发货，以及按账号配置收货后自动评价、求小红花、收下买家送的小花、致谢。详见 [配置与使用说明](docs/MULTI_SKU_AND_BUYER_INTERACTION.md)。Windows 可双击 `start-windows.cmd` 启动已构建的 JAR。
 
 ## 📋 功能特性
 

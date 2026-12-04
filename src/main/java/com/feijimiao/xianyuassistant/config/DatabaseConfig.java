@@ -7,6 +7,7 @@ import org.springframework.context.annotation.Configuration;
 import org.springframework.core.io.ClassPathResource;
 import org.springframework.jdbc.datasource.DriverManagerDataSource;
 import org.springframework.util.FileCopyUtils;
+import org.sqlite.SQLiteConfig;
 
 import javax.sql.DataSource;
 import java.io.File;
@@ -34,6 +35,10 @@ public class DatabaseConfig {
         DriverManagerDataSource dataSource = new DriverManagerDataSource();
         dataSource.setDriverClassName("org.sqlite.JDBC");
         dataSource.setUrl(databaseUrl);
+        SQLiteConfig sqlite = new SQLiteConfig();
+        sqlite.setBusyTimeout(5000);
+        sqlite.setJournalMode(SQLiteConfig.JournalMode.WAL);
+        dataSource.setConnectionProperties(sqlite.toProperties());
         
         // 打印数据库文件路径
         String dbPath = databaseUrl.replace("jdbc:sqlite:", "");

@@ -26,7 +26,8 @@ class DeliveryPlanServiceTest {
     static class Config {
         @Bean DataSource dataSource() { return new SingleConnectionDataSource("jdbc:sqlite::memory:", true); }
         @Bean PlatformTransactionManager transactionManager(DataSource ds) { return new DataSourceTransactionManager(ds); }
-        @Bean DeliveryPlanService plans(OrderDetailFetcher f, DeliveryConfigSelector s, DeliveryStrategyResolver r, XianyuGoodsOrderMapper o, DeliveryProtectionService p) { return new DeliveryPlanService(f,s,r,o,p); }
+        @Bean InventoryTransaction inventory(PlatformTransactionManager tm) { return new InventoryTransaction(tm); }
+        @Bean DeliveryPlanService plans(OrderDetailFetcher f, DeliveryConfigSelector s, DeliveryStrategyResolver r, XianyuGoodsOrderMapper o, DeliveryProtectionService p, InventoryTransaction inventory) { return new DeliveryPlanService(f,s,r,o,p,inventory); }
     }
     @BeforeEach void setup() {
         context = new AnnotationConfigApplicationContext();
@@ -76,6 +77,30 @@ class DeliveryPlanServiceTest {
         var detail = new OrderDetailFetcher.OrderDetailInfo(); detail.buyNum = 0;
         when(context.getBean(OrderDetailFetcher.class).fetch(1L,"goods","order")).thenReturn(detail);
         assertThrows(BusinessException.class, () -> plans.prepare(1L,"goods","order",null,null,true));
+        verifyNoInteractions(resolver);
+    }
+    @Test void platformReadsRunOutsideInventoryTransaction() {
+        var detail = new OrderDetailFetcher.OrderDetailInfo(); detail.buyNum = 1; detail.skuId = "month";
+        when(context.getBean(OrderDetailFetcher.class).fetch(1L,"goods","order")).thenAnswer(inv -> {
+            assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+            return detail;
+        });
+        doAnswer(inv -> {
+            assertFalse(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+            return null;
+        }).when(context.getBean(DeliveryProtectionService.class)).check(any(),any(),any(),any());
+        when(resolver.resolve(eq(2),any())).thenAnswer(inv -> {
+            assertTrue(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive());
+            return "CARD";
+        });
+        assertEquals("CARD", plans.prepare(1L,"goods","order",null,null,true).text());
+    }
+    @Test void reservationRechecksPayloadAfterPlatformFetch() throws Exception {
+        var before = new XianyuGoodsOrder(); before.setId(10L); before.setXyGoodsId("goods");
+        var saved = new XianyuGoodsOrder(); saved.setId(10L); saved.setXyGoodsId("goods");
+        saved.setDeliveryPayload(new ObjectMapper().writeValueAsString(new DeliveryPlanService.Plan(List.of("ORIGINAL"),List.of(),false)));
+        when(orders.selectByAccountIdAndOrderId(1L,"order")).thenReturn(before, saved);
+        assertEquals("ORIGINAL", plans.prepare(1L,"goods","order",null,null,true).text());
         verifyNoInteractions(resolver);
     }
     @Test void protectionStopsBeforeStockReservationAndAppliesToRetry() throws Exception {

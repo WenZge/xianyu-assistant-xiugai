@@ -63,6 +63,7 @@ class BuyerInteractionServiceTest {
         var c = config(1L, false, false, true, false); when(configs.selectById(1L)).thenReturn(c);
         var local = new XianyuGoodsOrder(); local.setOrderId("order"); local.setSid("chat@goofish"); local.setBuyerUserId("buyer"); local.setXyGoodsId("goods");
         when(orders.selectByPnmId(1L, "pnm")).thenReturn(local);
+        when(api.completedOrders(1L, "order", 1)).thenReturn(List.of(completed("order", 0, false)));
         var m = new ChatMessageData(); m.setXianyuAccountId(1L); m.setContentType(32); m.setMsgContent("买家送你一朵小花"); m.setPnmId("pnm");
         service.onReceiveFlower(m);
         var capture = ArgumentCaptor.forClass(XianyuBuyerInteractionRecord.class); verify(records).enqueue(capture.capture());
@@ -70,6 +71,33 @@ class BuyerInteractionServiceTest {
     }
     @Test void flowerSignalIgnoresRequestToSendFlower() {
         var m = new ChatMessageData(); m.setContentType(32); m.setMsgContent("求花");
+        assertFalse(BuyerInteractionService.receiveFlowerSignal(m));
+    }
+    @Test void boughtOrderCannotEnqueueReceiveFlower() {
+        when(configs.selectById(1L)).thenReturn(config(1L, false, false, true, false));
+        var m = signal(1L, "bought-order"); m.setContentType(32); m.setMsgContent("卖家送你一朵小花");
+        when(api.completedOrders(1L, "bought-order", 1)).thenReturn(List.of(completed("other-sold-order", 0, false)));
+        service.onReceiveFlower(m);
+        verify(records, never()).enqueue(any());
+    }
+    @Test void soldOrderEnqueuesWithVerifiedBuyer() {
+        when(configs.selectById(1L)).thenReturn(config(1L, false, false, true, false));
+        var m = signal(1L, "order"); m.setContentType(32); m.setMsgContent("买家送你一朵小红花"); m.setSenderUserId("system");
+        when(api.completedOrders(1L, "order", 1)).thenReturn(List.of(completed("order", 0, false)));
+        service.onReceiveFlower(m);
+        var capture = ArgumentCaptor.forClass(XianyuBuyerInteractionRecord.class);
+        verify(records).enqueue(capture.capture());
+        assertEquals("buyer", capture.getValue().getBuyerUserId());
+    }
+    @Test void requestsOutgoingAndRawPayloadCannotSpoofReceivedFlower() {
+        var m = new ChatMessageData(); m.setContentType(32);
+        for (String content : List.of("送TA一朵小红花", "请送我一朵小花", "卖家邀请你送小红花", "你送给买家一朵小花", "小红花已收下", "你已收下小花", "你已经收下买家赠送的小红花")) {
+            m.setMsgContent(content);
+            assertFalse(BuyerInteractionService.receiveFlowerSignal(m), content);
+        }
+        m.setMsgContent(""); m.setCompleteMsg("{\"title\":\"求花\",\"other\":\"收下小红花\"}");
+        assertFalse(BuyerInteractionService.receiveFlowerSignal(m));
+        m.setContentType(1); m.setMsgContent("买家送你一朵小花");
         assertFalse(BuyerInteractionService.receiveFlowerSignal(m));
     }
     @Test void oldMessagesDoNotTriggerAfterEnabling() {
